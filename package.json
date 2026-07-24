@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "supabase": "^2.109.1"
+  },
+  "dependencies": {
+    "nodemailer": "^9.0.3"
   }
 }

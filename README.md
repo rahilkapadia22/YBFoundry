@@ -14,15 +14,16 @@ The publishable key is intentionally not shipped to the browser because this sit
 
 The application API can send a notification email after a valid application is saved.
 
-Configure these Vercel environment variables:
+Configure these Vercel environment variables for Google SMTP:
 
 ```sh
-APPLICATION_NOTIFICATION_EMAIL=info@ybventurefoundry.com
-APPLICATION_NOTIFICATION_FROM="YB Venture Foundry <applications@ybventurefoundry.com>"
-RESEND_API_KEY=your-resend-api-key
+APPLICATION_NOTIFICATION_EMAIL=admin@ybventurefoundry.com
+APPLICATION_NOTIFICATION_FROM="YB Venture Foundry <admin@ybventurefoundry.com>"
+SMTP_USER=admin@ybventurefoundry.com
+SMTP_APP_PASSWORD=your-google-app-password
 ```
 
-If `RESEND_API_KEY` is missing, applications still save to Supabase, but email delivery is skipped and logged.
+Use `admin@ybventurefoundry.com` as the notification recipient until `info@ybventurefoundry.com` is confirmed as a Gmail alias. If SMTP credentials are missing, applications still save to Supabase, but email delivery is skipped and logged. `RESEND_API_KEY` is also supported as a fallback transactional email provider.
 
 ## Local development
 

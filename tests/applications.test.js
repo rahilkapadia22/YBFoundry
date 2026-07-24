@@ -53,7 +53,7 @@ test("builds a notification email for a submitted application", () => {
   });
 
   assert.equal(message.to, "info@ybventurefoundry.com");
-  assert.equal(message.reply_to, "applicant@example.com");
+  assert.equal(message.replyTo, "applicant@example.com");
   assert.match(message.subject, /Test Applicant/);
   assert.match(message.text, /Why YB\?/);
   assert.match(message.html, /New YB Venture Foundry application/);

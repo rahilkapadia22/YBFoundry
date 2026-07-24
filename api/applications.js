@@ -1,3 +1,5 @@
+import nodemailer from "nodemailer";
+
 const FIELD_RULES = {
   fullName: { column: "full_name", required: true, max: 200 },
   email: { column: "email", required: true, max: 320 },
@@ -20,7 +22,7 @@ const FIELD_RULES = {
 const ALLOWED_SOURCES = new Set(["linkedin", "friend", "search", "social", "other"]);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_NOTIFICATION_EMAIL = "info@ybventurefoundry.com";
-const DEFAULT_NOTIFICATION_FROM = "YB Venture Foundry <applications@ybventurefoundry.com>";
+const DEFAULT_NOTIFICATION_FROM_NAME = "YB Venture Foundry";
 const RESEND_EMAIL_ENDPOINT = "https://api.resend.com/emails";
 
 function parseBody(body) {
@@ -74,7 +76,8 @@ function escapeHtml(value) {
 
 function buildApplicationNotification(record, options = {}) {
   const to = options.to || process.env.APPLICATION_NOTIFICATION_EMAIL || DEFAULT_NOTIFICATION_EMAIL;
-  const from = options.from || process.env.APPLICATION_NOTIFICATION_FROM || DEFAULT_NOTIFICATION_FROM;
+  const smtpUser = options.smtpUser || process.env.SMTP_USER;
+  const from = options.from || process.env.APPLICATION_NOTIFICATION_FROM || `${DEFAULT_NOTIFICATION_FROM_NAME} <${smtpUser || DEFAULT_NOTIFICATION_EMAIL}>`;
   const rows = [
     ["Name", record.full_name],
     ["Email", record.email],
@@ -111,7 +114,7 @@ function buildApplicationNotification(record, options = {}) {
   return {
     from,
     to,
-    reply_to: record.email,
+    replyTo: record.email,
     subject: `New YB application: ${record.full_name}`,
     text,
     html: `
@@ -124,10 +127,34 @@ function buildApplicationNotification(record, options = {}) {
   };
 }
 
+function buildSmtpTransport() {
+  const smtpUser = process.env.SMTP_USER;
+  const smtpPassword = process.env.SMTP_APP_PASSWORD?.replace(/\s+/g, "");
+
+  if (!smtpUser || !smtpPassword) return null;
+
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST || "smtp.gmail.com",
+    port: Number(process.env.SMTP_PORT || 465),
+    secure: true,
+    auth: {
+      user: smtpUser,
+      pass: smtpPassword
+    }
+  });
+}
+
 async function sendApplicationNotification(record) {
+  const smtpTransport = buildSmtpTransport();
+  if (smtpTransport) {
+    const message = buildApplicationNotification(record);
+    await smtpTransport.sendMail(message);
+    return { sent: true, provider: "smtp" };
+  }
+
   const resendApiKey = process.env.RESEND_API_KEY;
   if (!resendApiKey) {
-    console.warn("RESEND_API_KEY is not configured; application email notification skipped");
+    console.warn("SMTP credentials and RESEND_API_KEY are not configured; application email notification skipped");
     return { skipped: true };
   }
 
@@ -138,7 +165,11 @@ async function sendApplicationNotification(record) {
       Authorization: `Bearer ${resendApiKey}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify(message)
+    body: JSON.stringify({
+      ...message,
+      reply_to: message.replyTo,
+      replyTo: undefined
+    })
   });
 
   if (!emailResponse.ok) {
@@ -146,7 +177,7 @@ async function sendApplicationNotification(record) {
     throw new Error(`Resend rejected notification email: ${emailResponse.status} ${details}`);
   }
 
-  return { sent: true };
+  return { sent: true, provider: "resend" };
 }
 
 export default async function handler(request, response) {
@@ -198,7 +229,10 @@ export default async function handler(request, response) {
     }
 
     try {
-      await sendApplicationNotification(record);
+      const notification = await sendApplicationNotification(record);
+      if (notification.sent) {
+        console.log("Application notification sent", notification.provider);
+      }
     } catch (error) {
       console.error("Application notification failed", error instanceof Error ? error.message : error);
     }
