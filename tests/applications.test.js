@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateApplication } from "../api/applications.js";
+import handler, { buildApplicationNotification, validateApplication } from "../api/applications.js";
 
 const validApplication = {
   fullName: "Test Applicant",
@@ -43,4 +43,44 @@ test("rejects unexpected sources and unsafe URLs", () => {
   });
   assert.ok(errors.includes("source is invalid"));
   assert.ok(errors.includes("portfolio_url is invalid"));
+});
+
+test("builds a notification email for a submitted application", () => {
+  const { record } = validateApplication(validApplication);
+  const message = buildApplicationNotification(record, {
+    from: "YB Venture Foundry <applications@ybventurefoundry.com>",
+    to: "info@ybventurefoundry.com"
+  });
+
+  assert.equal(message.to, "info@ybventurefoundry.com");
+  assert.equal(message.reply_to, "applicant@example.com");
+  assert.match(message.subject, /Test Applicant/);
+  assert.match(message.text, /Why YB\?/);
+  assert.match(message.html, /New YB Venture Foundry application/);
+});
+
+test("honeypot submissions return success without storage", async () => {
+  const headers = new Map();
+  let statusCode = 0;
+  let jsonBody;
+  const response = {
+    setHeader(name, value) {
+      headers.set(name, value);
+    },
+    status(code) {
+      statusCode = code;
+      return {
+        json(body) {
+          jsonBody = body;
+          return body;
+        }
+      };
+    }
+  };
+
+  await handler({ method: "POST", body: { website_url: "https://spam.example" } }, response);
+
+  assert.equal(statusCode, 201);
+  assert.deepEqual(jsonBody, { ok: true });
+  assert.equal(headers.get("Cache-Control"), "no-store");
 });

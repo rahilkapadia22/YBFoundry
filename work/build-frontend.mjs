@@ -30,9 +30,27 @@ if (occurrences !== 1) {
   throw new Error(`Expected one form handler to patch, found ${occurrences}`);
 }
 
-const connectedJs = originalJs.replace(originalSubmit, connectedSubmit);
+let connectedJs = originalJs.replace(originalSubmit, connectedSubmit);
 if (connectedJs.includes('console.log("Application submitted:",c)')) {
   throw new Error("The placeholder form handler is still present");
+}
+
+const contactReplacements = [
+  [
+    "Contact email will be available here shortly.",
+    "For questions, partnerships, and fellowship inquiries, email us directly."
+  ],
+  [
+    'y.jsx("p",{className:"text-muted-foreground text-sm italic",children:"[Email address coming soon]"})',
+    'y.jsx("a",{href:"mailto:info@ybventurefoundry.com",className:"text-primary underline hover:text-primary/80 transition-colors text-sm",children:"info@ybventurefoundry.com"})'
+  ]
+];
+
+for (const [placeholder, replacement] of contactReplacements) {
+  if (!connectedJs.includes(placeholder)) {
+    throw new Error(`Expected contact placeholder to patch: ${placeholder}`);
+  }
+  connectedJs = connectedJs.replace(placeholder, replacement);
 }
 
 await mkdir(resolve(root, "assets"), { recursive: true });

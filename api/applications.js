@@ -19,6 +19,9 @@ const FIELD_RULES = {
 
 const ALLOWED_SOURCES = new Set(["linkedin", "friend", "search", "social", "other"]);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEFAULT_NOTIFICATION_EMAIL = "info@ybventurefoundry.com";
+const DEFAULT_NOTIFICATION_FROM = "YB Venture Foundry <applications@ybventurefoundry.com>";
+const RESEND_EMAIL_ENDPOINT = "https://api.resend.com/emails";
 
 function parseBody(body) {
   if (typeof body === "string") return JSON.parse(body);
@@ -54,6 +57,96 @@ function validateApplication(body) {
   }
 
   return { record, errors };
+}
+
+function fieldValue(value) {
+  return value || "Not provided";
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function buildApplicationNotification(record, options = {}) {
+  const to = options.to || process.env.APPLICATION_NOTIFICATION_EMAIL || DEFAULT_NOTIFICATION_EMAIL;
+  const from = options.from || process.env.APPLICATION_NOTIFICATION_FROM || DEFAULT_NOTIFICATION_FROM;
+  const rows = [
+    ["Name", record.full_name],
+    ["Email", record.email],
+    ["LinkedIn", record.linkedin_url],
+    ["Portfolio", record.portfolio_url],
+    ["College", record.college],
+    ["Degree", record.degree],
+    ["Graduation Date", record.graduation_date],
+    ["GPA", record.gpa],
+    ["Advanced Coursework", record.advanced_coursework],
+    ["Source", record.source],
+    ["Why YB?", record.why_yb],
+    ["Initiative", record.initiative],
+    ["Learning Fast", record.rapid_learning],
+    ["AI & You", record.ai_use],
+    ["Problem Space", record.problem_space],
+    ["Anything Else", record.anything_else]
+  ];
+
+  const text = [
+    `New YB Venture Foundry application from ${record.full_name}`,
+    "",
+    ...rows.map(([label, value]) => `${label}: ${fieldValue(value)}`)
+  ].join("\n");
+
+  const htmlRows = rows
+    .map(([label, value]) => `
+      <tr>
+        <th align="left" style="padding:8px 12px;border-bottom:1px solid #e5e7eb;width:190px;">${escapeHtml(label)}</th>
+        <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;white-space:pre-wrap;">${escapeHtml(fieldValue(value))}</td>
+      </tr>`)
+    .join("");
+
+  return {
+    from,
+    to,
+    reply_to: record.email,
+    subject: `New YB application: ${record.full_name}`,
+    text,
+    html: `
+      <div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.5;">
+        <h1 style="font-size:20px;margin:0 0 16px;">New YB Venture Foundry application</h1>
+        <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px;">
+          ${htmlRows}
+        </table>
+      </div>`
+  };
+}
+
+async function sendApplicationNotification(record) {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  if (!resendApiKey) {
+    console.warn("RESEND_API_KEY is not configured; application email notification skipped");
+    return { skipped: true };
+  }
+
+  const message = buildApplicationNotification(record);
+  const emailResponse = await fetch(RESEND_EMAIL_ENDPOINT, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${resendApiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(message)
+  });
+
+  if (!emailResponse.ok) {
+    const details = await emailResponse.text();
+    throw new Error(`Resend rejected notification email: ${emailResponse.status} ${details}`);
+  }
+
+  return { sent: true };
 }
 
 export default async function handler(request, response) {
@@ -104,6 +197,12 @@ export default async function handler(request, response) {
       return response.status(502).json({ error: "Unable to save application" });
     }
 
+    try {
+      await sendApplicationNotification(record);
+    } catch (error) {
+      console.error("Application notification failed", error instanceof Error ? error.message : error);
+    }
+
     return response.status(201).json({ ok: true });
   } catch (error) {
     console.error("Application storage failed", error instanceof Error ? error.message : error);
@@ -111,4 +210,4 @@ export default async function handler(request, response) {
   }
 }
 
-export { validateApplication };
+export { buildApplicationNotification, sendApplicationNotification, validateApplication };

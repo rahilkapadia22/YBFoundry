@@ -10,6 +10,20 @@ Vercel migration of the YB Venture Foundry website. The frontend is an exact cap
 
 The publishable key is intentionally not shipped to the browser because this site does not need direct client-side database access.
 
+## Application email notifications
+
+The application API can send a notification email after a valid application is saved.
+
+Configure these Vercel environment variables:
+
+```sh
+APPLICATION_NOTIFICATION_EMAIL=info@ybventurefoundry.com
+APPLICATION_NOTIFICATION_FROM="YB Venture Foundry <applications@ybventurefoundry.com>"
+RESEND_API_KEY=your-resend-api-key
+```
+
+If `RESEND_API_KEY` is missing, applications still save to Supabase, but email delivery is skipped and logged.
+
 ## Local development
 
 ```sh
