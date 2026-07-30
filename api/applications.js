@@ -180,6 +180,49 @@ async function sendApplicationNotification(record) {
   return { sent: true, provider: "resend" };
 }
 
+async function storeApplication(record) {
+  const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
+  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+
+  // Supabase is an optional backup. Email delivery is the source of truth for
+  // an application, so a missing or unavailable database must not take the
+  // form offline.
+  if (!supabaseUrl || !supabaseSecretKey) {
+    console.warn("Supabase is not configured; application will be kept in email only");
+    return { stored: false, skipped: true };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+
+  try {
+    const supabaseResponse = await fetch(`${supabaseUrl}/rest/v1/applications`, {
+      method: "POST",
+      headers: {
+        apikey: supabaseSecretKey,
+        Authorization: `Bearer ${supabaseSecretKey}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal"
+      },
+      body: JSON.stringify(record),
+      signal: controller.signal
+    });
+
+    if (!supabaseResponse.ok) {
+      const details = await supabaseResponse.text();
+      console.error("Supabase rejected an application", supabaseResponse.status, details);
+      return { stored: false };
+    }
+
+    return { stored: true };
+  } catch (error) {
+    console.error("Application backup storage failed", error instanceof Error ? error.message : error);
+    return { stored: false };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export default async function handler(request, response) {
   response.setHeader("Cache-Control", "no-store");
 
@@ -203,45 +246,29 @@ export default async function handler(request, response) {
   const { record, errors } = validateApplication(body);
   if (errors.length) return response.status(400).json({ error: "Invalid application", fields: errors });
 
-  const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
-  const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
-  if (!supabaseUrl || !supabaseSecretKey) {
-    console.error("Supabase environment variables are not configured");
-    return response.status(503).json({ error: "Applications are temporarily unavailable" });
-  }
-
   try {
-    const supabaseResponse = await fetch(`${supabaseUrl}/rest/v1/applications`, {
-      method: "POST",
-      headers: {
-        apikey: supabaseSecretKey,
-        Authorization: `Bearer ${supabaseSecretKey}`,
-        "Content-Type": "application/json",
-        Prefer: "return=minimal"
-      },
-      body: JSON.stringify(record)
-    });
-
-    if (!supabaseResponse.ok) {
-      const details = await supabaseResponse.text();
-      console.error("Supabase rejected an application", supabaseResponse.status, details);
-      return response.status(502).json({ error: "Unable to save application" });
-    }
-
     try {
       const notification = await sendApplicationNotification(record);
-      if (notification.sent) {
-        console.log("Application notification sent", notification.provider);
+      if (!notification.sent) {
+        console.error("Application notification could not be sent");
+        return response.status(503).json({ error: "Application email is temporarily unavailable" });
       }
+      console.log("Application notification sent", notification.provider);
     } catch (error) {
       console.error("Application notification failed", error instanceof Error ? error.message : error);
+      return response.status(502).json({ error: "Unable to send application email" });
+    }
+
+    const storage = await storeApplication(record);
+    if (!storage.stored && !storage.skipped) {
+      console.warn("Application email sent; database backup was unavailable");
     }
 
     return response.status(201).json({ ok: true });
   } catch (error) {
-    console.error("Application storage failed", error instanceof Error ? error.message : error);
-    return response.status(502).json({ error: "Unable to save application" });
+    console.error("Application submission failed", error instanceof Error ? error.message : error);
+    return response.status(502).json({ error: "Unable to process application" });
   }
 }
 
-export { buildApplicationNotification, sendApplicationNotification, validateApplication };
+export { buildApplicationNotification, sendApplicationNotification, storeApplication, validateApplication };
